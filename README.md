@@ -6,6 +6,25 @@ Jeder Server ist ein **Manifest** (`servers/<name>/mcp.json`), kein eigenes Skri
 `bin/mcp-sandbox` baut daraus einen bubblewrap-Aufruf und startet den Server so,
 dass `stdin`/`stdout` unverändert beim Client ankommen.
 
+## Tool-Auswahl
+
+Es gilt **MCP-Vorrang**: Zuerst prüfen, welcher verbundene Server passt, dann ihn nutzen.
+Die eingebauten Tools (`read_files`, `editor`, `run_commands`, `search_codebase`,
+`fetch_web_content`) sind für Dateien, Repos, Code und Web nur Fallback.
+
+| Aufgabe | MCP-Server |
+|---|---|
+| Dateien lesen/schreiben/suchen | `filesystem__*` |
+| Git (Status, Diff, Log, Commit) | `git__*` |
+| Web, Doku, APIs | `scraper-mcp__scrape_url_text` |
+| Code-Suche, Symbole, IDE | `jetbrains-pycharm__*` |
+| Langzeitnotizen, Gedächtnis | `memory__*` |
+
+`run_commands` bleibt für just, Builds, Tests, Systemversionen, `jq`, Log- und
+Prozessprüfung. Am Ende einer Aufgabe nennen, welche MCP-Tools verwendet wurden.
+
+Die Regel liegt projektübergreifend in `~/Dokumente/Cline/Rules/mcp-vorrang.md`.
+
 ## Warum so
 
 - **stdio bleibt**: Der Client spricht direkt mit dem Serverprozess, kein Port, kein Proxy.
@@ -251,7 +270,8 @@ Der Wrapper liest die Datei **außerhalb** der Sandbox und setzt die Werte per
   `CLINE_MCP_SETTINGS`. Danach in Cline die MCP-Server neu laden; nach
   Manifest-Änderungen `just cline-config` erneut ausführen.
 - **Globale Cline-Regeln** (projektübergreifend): liegen unter
-  `~/Dokumente/Cline/Rules/*.md`, z. B. `mcp-vorrang.md` für die MCP-Bevorzugung.
+  `~/Dokumente/Cline/Rules/*.md`; die Tool-Auswahl regelt
+  [`mcp-vorrang.md`](#tool-auswahl).
 - **Andere Clients**: kein generierter Weg. `command` ist immer
   `<Projekt>/bin/mcp-sandbox`, `args` sind `["--server", "<name>"]`.
 - **Nicht mischen**: `just up` ist nur für Diagnose gedacht. Echte Clients starten
