@@ -68,6 +68,7 @@ tests/                   Isolationstests und Fixtures
 | `runtime.network` | `true` = `--share-net` + DNS-Dateien; Default `false` |
 | `runtime.workdir` | Arbeitsverzeichnis in der Sandbox, Default `{data}` |
 | `runtime.env` | zusätzliche Umgebungsvariablen (Werte dürfen Platzhalter nutzen) |
+| `runtime.dirs` | Verzeichnisse unter `{data}`, die vor dem Start angelegt werden |
 | `runtime.ro` | zusätzliche Read-only-Binds (z. B. `/usr/share/zoneinfo`) |
 | `expose` | `true` = Eintrag in `.vscode/mcp.json` |
 
@@ -113,6 +114,31 @@ Besonderheiten, die im Manifest bzw. im Entry-Skript stecken:
 - **Cache**: Upstream-Default ist `/app/cache` (Docker-Pfad) → `CACHE_DIR=/data/cache`.
 - Optional: `PERPLEXITY_API_KEY` bzw. `OPENROUTER_API_KEY` in
   `secrets/scraper-mcp.env` aktivieren die beiden Perplexity-Tools.
+
+## git (Referenzserver ohne Netz)
+
+`mcp-server-git` (PyPI, offiziell) arbeitet auf lokalen Repositories – hier bleibt
+`network: false` bestehen. Das ist der Fall, der zeigt, dass echte Funktionalität
+keine Netz-Ausnahme braucht.
+
+- Repos liegen unter `data/git/repos/`, in der Sandbox sichtbar als `/data/repos`.
+  `runtime.dirs` legt den Ordner beim Start an.
+- **Kein `~/.gitconfig`** in der Sandbox: Die Identität kommt über
+  `GIT_AUTHOR_*`/`GIT_COMMITTER_*` aus dem Manifest. Ohne diese Variablen scheitert
+  `git_commit` mit „Author identity unknown".
+- **Klonen geht nicht** (kein Netz, kein `~/.ssh`). Repos vorher auf dem Host ablegen:
+
+  ```bash
+  git clone --no-hardlinks /pfad/zu/repo data/git/repos/mein-repo
+  just check git
+  ```
+
+- Konfinierung übernimmt die Sandbox (`/data`). Wer zusätzlich auf genau ein Repo
+  begrenzen will, ergänzt `--repository /data/repos/<name>` im `entry` – der Flag
+  erwartet aber ein Repository, keinen Ordner voller Repos, sonst bricht der Server
+  beim Start ab.
+- Der Server bringt 14 Tools mit (`git_status`, `git_diff*`, `git_add`, `git_commit`,
+  `git_log`, `git_branch`, `git_merge`, …) und zwei Prompts.
 
 ## Sandbox im Detail
 

@@ -1,5 +1,13 @@
 {
   "servers": {
+    "git": {
+      "type": "stdio",
+      "command": "/home/fabi/Projekte/mcp-tools/bin/mcp-sandbox",
+      "args": [
+        "--server",
+        "git"
+      ]
+    },
     "scraper-mcp": {
       "type": "stdio",
       "command": "/home/fabi/Projekte/mcp-tools/bin/mcp-sandbox",

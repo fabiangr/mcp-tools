@@ -191,6 +191,20 @@ args+=(--ro-bind "$SERVERDIR" "$SANDBOX_SERVER")
 mkdir -p -- "$DATA" || die "Datenverzeichnis nicht anlegbar: $DATA"
 args+=(--bind "$DATA" "$SANDBOX_DATA")
 
+# Zusaetzliche Verzeichnisse innerhalb von /data (Repo-Root, Workspace, ...).
+# Der Host-Pfad wird aus dem Sandbox-Pfad abgeleitet, damit {data} die einzige
+# schreibbare Wurzel bleibt.
+while IFS= read -r dir; do
+    [[ -n $dir ]] || continue
+    dir="$(expand "$dir")"
+    case "$dir" in
+        "$SANDBOX_DATA" | "$SANDBOX_DATA"/*) ;;
+        *) die "runtime.dirs muss unter {data} liegen: $dir" ;;
+    esac
+    host_dir="$DATA${dir#"$SANDBOX_DATA"}"
+    mkdir -p -- "$host_dir" || die "Verzeichnis nicht anlegbar: $host_dir"
+done < <(jq -r '.runtime.dirs[]?' "$MANIFEST")
+
 # Zusaetzliche Lesezugriffe aus dem Manifest (Pfad bleibt wie angegeben).
 while IFS= read -r path; do
     [[ -n $path ]] || continue
