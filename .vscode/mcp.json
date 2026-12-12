@@ -1,0 +1,12 @@
+{
+  "servers": {
+    "scraper-mcp": {
+      "type": "stdio",
+      "command": "/home/fabi/Projekte/mcp-tools/bin/mcp-sandbox",
+      "args": [
+        "--server",
+        "scraper-mcp"
+      ]
+    }
+  }
+}

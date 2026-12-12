@@ -1,0 +1,12 @@
+{
+  "name": "probe",
+  "description": "Isolationstest: kein Netz, kein Home, data/ schreibbar",
+  "source": { "type": "none" },
+  "runtime": {
+    "kind": "binary",
+    "entry": ["/usr/bin/sh", "{server}/probe.sh"],
+    "network": false,
+    "workdir": "{data}"
+  },
+  "expose": false
+}

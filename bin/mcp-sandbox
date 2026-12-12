@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# mcp-sandbox - startet einen MCP-Server isoliert in bubblewrap.
+#
+# Der MCP-Client (VS Code, Claude Desktop, ...) ruft dieses Skript als "command"
+# auf. Es liest servers/<name>/mcp.json, baut die bwrap-Argumente und startet
+# den Server mit unveraendertem stdin/stdout/stderr - stdio bleibt also erhalten.
+#
+# Sicherheitsmodell: Alles, was nicht explizit im Manifest unter ro/rw steht,
+# ist in der Sandbox nicht vorhanden. Kein $HOME, kein SSH-Key, keine
+# D-Bus-/Wayland-Sockets, kein Netzwerk (ausser runtime.network = true).
+
+set -euo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+SANDBOX_HOME="/home/mcp"
+SANDBOX_TMP="/tmp"
+SANDBOX_VENDOR="/srv"
+SANDBOX_DATA="/data"
+SANDBOX_SERVER="/manifest"
+
+SERVER=""
+MANIFEST=""
+PRINT_CMD=0
+NET_OVERRIDE=""
+
+die() { printf 'mcp-sandbox: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+    cat <<'EOF'
+Usage: mcp-sandbox --server NAME [OPTIONEN] [--] [ARGS...]
+       mcp-sandbox --manifest PFAD [OPTIONEN] [--] [ARGS...]
+
+Startet den beschriebenen MCP-Server in einer bubblewrap-Sandbox.
+stdin/stdout/stderr werden durchgereicht (stdio-Transport).
+
+Optionen:
+  --server NAME    Manifest servers/NAME/mcp.json verwenden
+  --manifest PFAD  Manifest direkt angeben
+  --print-cmd      Nur den bwrap-Aufruf ausgeben, nichts starten
+  --net            Netzwerk-Policy des Manifests auf "an" setzen
+  --no-net         Netzwerk-Policy des Manifests auf "aus" setzen
+  -h, --help       Diese Hilfe anzeigen
+
+Alles nach "--" wird an den Serverprozess angehaengt.
+EOF
+}
+
+# ---------------------------------------------------------------- Argumente ---
+
+while (($#)); do
+    case "$1" in
+        --server)
+            [[ $# -ge 2 ]] || die "--server braucht einen Namen"
+            SERVER="$2"
+            shift 2
+            ;;
+        --manifest)
+            [[ $# -ge 2 ]] || die "--manifest braucht einen Pfad"
+            MANIFEST="$2"
+            shift 2
+            ;;
+        --print-cmd) PRINT_CMD=1; shift ;;
+        --net) NET_OVERRIDE=true; shift ;;
+        --no-net) NET_OVERRIDE=false; shift ;;
+        -h | --help) usage; exit 0 ;;
+        --) shift; break ;;
+        -*) die "unbekannte Option: $1 (siehe --help)" ;;
+        *) break ;;
+    esac
+done
+EXTRA=("$@")
+
+# ---------------------------------------------------------------- Manifest ---
+
+command -v bwrap >/dev/null 2>&1 || die "bubblewrap fehlt (sudo dnf install bubblewrap)"
+command -v jq >/dev/null 2>&1 || die "jq fehlt (sudo dnf install jq)"
+
+if [[ -z $MANIFEST ]]; then
+    [[ -n $SERVER ]] || die "entweder --server NAME oder --manifest PFAD angeben"
+    MANIFEST="$ROOT/servers/$SERVER/mcp.json"
+fi
+[[ -f $MANIFEST ]] || die "Manifest nicht gefunden: $MANIFEST"
+
+MANIFEST="$(readlink -f -- "$MANIFEST")"
+SERVERDIR="$(dirname -- "$MANIFEST")"
+
+jq -e . "$MANIFEST" >/dev/null 2>&1 || die "Manifest ist kein gueltiges JSON: $MANIFEST"
+
+NAME="$(jq -r '.name // empty' "$MANIFEST")"
+[[ -n $NAME ]] || die "Manifest ohne 'name': $MANIFEST"
+
+KIND="$(jq -r '.runtime.kind // "binary"' "$MANIFEST")"
+NETWORK="$(jq -r '.runtime.network // false' "$MANIFEST")"
+WORKDIR_TEMPLATE="$(jq -r '.runtime.workdir // "{data}"' "$MANIFEST")"
+[[ -n $NET_OVERRIDE ]] && NETWORK="$NET_OVERRIDE"
+
+VENDOR="$ROOT/vendor/$NAME"
+DATA="$ROOT/data/$NAME"
+
+# --------------------------------------------------------------- Platzhalter -
+
+NODE_BIN="$(command -v node || echo /usr/bin/node)"
+
+expand() {
+    local s="$1"
+    s="${s//\{root\}/$ROOT}"
+    s="${s//\{server\}/$SANDBOX_SERVER}"
+    s="${s//\{vendor\}/$SANDBOX_VENDOR}"
+    s="${s//\{data\}/$SANDBOX_DATA}"
+    s="${s//\{sandbox\}/$SANDBOX_HOME}"
+    s="${s//\{python\}/$SANDBOX_VENDOR/venv/bin/python}"
+    s="${s//\{node\}/$NODE_BIN}"
+    printf '%s' "$s"
+}
+
+# ---------------------------------------------------------------- Vorpruefung -
+
+mapfile -t ENTRY < <(jq -r '.runtime.entry[]?' "$MANIFEST")
+((${#ENTRY[@]} > 0)) || die "runtime.entry fehlt oder ist leer: $MANIFEST"
+
+for i in "${!ENTRY[@]}"; do
+    ENTRY[$i]="$(expand "${ENTRY[$i]}")"
+done
+
+case "$KIND" in
+    python)
+        [[ -x "$VENDOR/venv/bin/python" ]] ||
+            die "Python-venv fehlt in $VENDOR (erst ausfuehren: just vendor $NAME)"
+        ;;
+    node)
+        [[ -d "$VENDOR/node_modules" ]] ||
+            die "node_modules fehlt in $VENDOR (erst ausfuehren: just vendor $NAME)"
+        ;;
+    binary) ;;
+    *) die "unbekannter runtime.kind '$KIND' (python|node|binary)" ;;
+esac
+
+# ------------------------------------------------------------------ bwrap ----
+
+args=(
+    --unshare-all
+    --die-with-parent
+    --new-session
+    --hostname mcp-sandbox
+    --cap-drop ALL
+    --clearenv
+    --tmpfs "$SANDBOX_TMP"
+    --proc /proc
+    --dev /dev
+    --ro-bind /usr /usr
+    --symlink usr/lib /lib
+    --symlink usr/lib64 /lib64
+    --symlink usr/bin /bin
+    --symlink usr/sbin /sbin
+    --tmpfs "$SANDBOX_HOME"
+    --dir "$SANDBOX_HOME/.cache"
+    --setenv HOME "$SANDBOX_HOME"
+    --setenv PATH /usr/bin:/bin
+    --setenv TMPDIR "$SANDBOX_TMP"
+    --setenv LANG C.UTF-8
+    --setenv LC_ALL C.UTF-8
+    --setenv PYTHONUNBUFFERED 1
+    --setenv PYTHONDONTWRITEBYTECODE 1
+)
+
+# CA-Bundles und Zeitzone nur lesbar, nur wenn vorhanden.
+for path in /etc/pki/ca-trust /etc/ssl/certs /etc/localtime; do
+    [[ -e $path ]] && args+=(--ro-bind "$path" "$path")
+done
+
+# Netzwerk: DNS-Dateien folgen Symlinks (systemd-resolved, authselect).
+if [[ $NETWORK == true ]]; then
+    args+=(--share-net)
+    for path in /etc/resolv.conf /etc/hosts /etc/nsswitch.conf /etc/gai.conf /etc/services; do
+        [[ -e $path ]] || continue
+        args+=(--ro-bind "$(readlink -f -- "$path")" "$path")
+    done
+fi
+
+# Feste Sandbox-Pfade: Server-Code nur lesbar, Daten schreibbar.
+# Host-Pfade werden bewusst NICHT gespiegelt - in der Sandbox existieren nur
+# /srv (Upstream-Code), /data (Zustand) und /manifest (Manifest + Entry-Skript).
+if [[ -d $VENDOR ]]; then
+    args+=(--ro-bind "$VENDOR" "$SANDBOX_VENDOR")
+fi
+
+args+=(--ro-bind "$SERVERDIR" "$SANDBOX_SERVER")
+
+mkdir -p -- "$DATA" || die "Datenverzeichnis nicht anlegbar: $DATA"
+args+=(--bind "$DATA" "$SANDBOX_DATA")
+
+# Zusaetzliche Lesezugriffe aus dem Manifest (Pfad bleibt wie angegeben).
+while IFS= read -r path; do
+    [[ -n $path ]] || continue
+    path="$(expand "$path")"
+    [[ -e $path ]] || die "ro-Pfad existiert nicht: $path"
+    args+=(--ro-bind "$path" "$path")
+done < <(jq -r '.runtime.ro[]?' "$MANIFEST")
+
+# Umgebungsvariablen aus dem Manifest.
+while IFS=$'\t' read -r key value; do
+    [[ -n $key ]] || continue
+    args+=(--setenv "$key" "$(expand "$value")")
+done < <(jq -r '.runtime.env // {} | to_entries[] | "\(.key)\t\(.value)"' "$MANIFEST")
+
+# Secrets: liegen unter secrets/<name>.env (0600, nicht in git, nicht gemountet).
+SECRETS_FILE="$ROOT/secrets/$NAME.env"
+if [[ -f $SECRETS_FILE ]]; then
+    while IFS='=' read -r key value; do
+        [[ -n $key ]] || continue
+        [[ $key == \#* ]] && continue
+        [[ $key =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+        args+=(--setenv "$key" "$value")
+    done <"$SECRETS_FILE"
+fi
+
+# Arbeitsverzeichnis muss im Sandbox-Namespace existieren.
+WORKDIR="$(expand "$WORKDIR_TEMPLATE")"
+[[ -d $WORKDIR ]] || WORKDIR="$SANDBOX_HOME"
+args+=(--chdir "$WORKDIR")
+
+argv=(bwrap "${args[@]}" "${ENTRY[@]}")
+((${#EXTRA[@]})) && argv+=("${EXTRA[@]}")
+
+if [[ $PRINT_CMD == 1 ]]; then
+    printf '%q ' "${argv[@]}"
+    printf '\n'
+    exit 0
+fi
+
+exec "${argv[@]}"

@@ -1,0 +1,13 @@
+{
+  "name": "echo",
+  "description": "stdio-Durchreichungstest (cat)",
+  "source": { "type": "none" },
+  "runtime": {
+    "kind": "binary",
+    "entry": ["/bin/cat"],
+    "network": false,
+    "ro": [],
+    "rw": []
+  },
+  "expose": false
+}

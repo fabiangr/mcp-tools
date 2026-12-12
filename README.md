@@ -1,0 +1,168 @@
+# mcp-tools
+
+MCP-Server lokal und isoliert betreiben — ohne Docker, mit stdio.
+
+Jeder Server ist ein **Manifest** (`servers/<name>/mcp.json`), kein eigenes Skript.
+`bin/mcp-sandbox` baut daraus einen bubblewrap-Aufruf und startet den Server so,
+dass `stdin`/`stdout` unverändert beim Client ankommen.
+
+## Warum so
+
+- **stdio bleibt**: Der Client spricht direkt mit dem Serverprozess, kein Port, kein Proxy.
+- **Isolation per Policy**: In der Sandbox existieren nur `/srv`, `/data`, `/manifest`,
+  `/usr` (lesbar), `/tmp` und `/home/mcp`. Kein `~`, kein `~/.ssh`, kein D-Bus, kein Netz.
+- **Build ≠ Runtime**: Upstream-Code wird mit Netz nach `vendor/` geholt (Build) und
+  danach ohne Netz nur lesbar in die Sandbox gemountet (Runtime).
+- **Ein neuer Server = ein Manifest**. Am Wrapper ändert sich nichts.
+
+## Quickstart
+
+```bash
+just doctor          # bwrap, jq, node, Sandboxstart prüfen
+just vendor scraper-mcp
+just check           # Isolationstests + MCP-Handshake
+just mcp-config      # .vscode/mcp.json erzeugen
+just list            # Server, Quelle, Runtime
+```
+
+`just run scraper-mcp` startet den Server direkt in der Sandbox (zum Debuggen).
+
+## Struktur
+
+```
+bin/mcp-sandbox          Wrapper: Manifest -> bwrap -> Server (stdio)
+scripts/vendor.sh        holt/installiert Upstream-Code nach vendor/<name>/
+scripts/doctor.sh        Voraussetzungen und Sandboxstart prüfen
+scripts/gen-mcp-config.sh erzeugt .vscode/mcp.json aus "expose": true
+servers/<name>/mcp.json  Manifest (versioniert)
+servers/<name>/.lock.json Provenienz: Commit/Version, Build-Zeit, Paketliste
+vendor/<name>/           installierter Code + eigene venv/node_modules (nicht in git)
+data/<name>/             einziger beschreibbarer Pfad, sichtbar als /data (nicht in git)
+secrets/<name>.env       optionale Secrets, 0600, nicht in git, nicht gemountet
+tests/                   Isolationstests und Fixtures
+```
+
+## Manifest
+
+```json
+{
+  "name": "scraper-mcp",
+  "description": "Context-optimized web scraping (FastMCP, Python)",
+  "source": { "type": "git", "url": "https://github.com/cotdp/scraper-mcp", "ref": "v0.5.0" },
+  "runtime": {
+    "kind": "python",
+    "entry": ["{python}", "{server}/stdio_entry.py"],
+    "network": true,
+    "workdir": "{data}",
+    "env": { "CACHE_DIR": "{data}/cache" }
+  },
+  "expose": true
+}
+```
+
+| Feld | Bedeutung |
+|---|---|
+| `source.type` | `git` (url + ref), `pypi` (package + version), `npm` (package + version) |
+| `runtime.kind` | `python` (venv), `node` (node_modules), `binary` (vorgebaut/clone) |
+| `runtime.entry` | argv des Servers; Platzhalter werden ersetzt |
+| `runtime.network` | `true` = `--share-net` + DNS-Dateien; Default `false` |
+| `runtime.workdir` | Arbeitsverzeichnis in der Sandbox, Default `{data}` |
+| `runtime.env` | zusätzliche Umgebungsvariablen (Werte dürfen Platzhalter nutzen) |
+| `runtime.ro` | zusätzliche Read-only-Binds (z. B. `/usr/share/zoneinfo`) |
+| `expose` | `true` = Eintrag in `.vscode/mcp.json` |
+
+Platzhalter: `{vendor}` → `/srv`, `{data}` → `/data`, `{server}` → `/manifest`,
+`{python}` → `/srv/venv/bin/python`, `{node}` → Host-`node`, `{sandbox}` → `/home/mcp`.
+
+`data/<name>` wird immer als `/data` eingebunden und ist der **einzige** schreibbare
+Pfad. Weitere Schreibpfade sind nicht vorgesehen (bewusste Einschränkung).
+
+## Neuen Server einbinden
+
+```bash
+mkdir -p servers/<name>
+$EDITOR servers/<name>/mcp.json
+just vendor <name>     # holt die Quelle, schreibt .lock.json
+just check <name>      # Handshake prüfen
+just mcp-config        # Client-Konfiguration neu erzeugen
+```
+
+Beispiele für `source`:
+
+| Upstream | Manifest |
+|---|---|
+| npm-Paket | `{"type":"npm","package":"@scope/server","version":"1.2.3"}` |
+| PyPI-Paket | `{"type":"pypi","package":"some-mcp","version":"1.2.3"}` |
+| Git-Repo | `{"type":"git","url":"https://github.com/o/r","ref":"v1.2.3"}` |
+
+`npx` wird zur Laufzeit bewusst **nicht** verwendet: Es bräuchte Netz, `~/.npm` und
+würde bei jedem Client-Start eine unbestimmte Version ziehen. `just vendor` löst
+`npx foo@1.2.3` in ein festes `vendor/<name>/node_modules/...` auf.
+
+## scraper-mcp (Referenzserver)
+
+Besonderheiten, die im Manifest bzw. im Entry-Skript stecken:
+
+- **Kein npm-Paket**, nur Git → `source.type = "git"`.
+- **Python/FastMCP** → `runtime.kind = "python"`, benötigt Python ≥ 3.12 (hier 3.15).
+- **stdio nicht über die CLI erreichbar**: `__main__.py` erlaubt nur `streamable-http`
+  und `sse`; `run_server(transport="stdio")` funktioniert aber. Deshalb der
+  Drei-Zeilen-Entry-Point `servers/scraper-mcp/stdio_entry.py` — Upstream-Code bleibt
+  unverändert.
+- **Netzwerk nötig** (Scraping) → `runtime.network = true`.
+- **Cache**: Upstream-Default ist `/app/cache` (Docker-Pfad) → `CACHE_DIR=/data/cache`.
+- Optional: `PERPLEXITY_API_KEY` bzw. `OPENROUTER_API_KEY` in
+  `secrets/scraper-mcp.env` aktivieren die beiden Perplexity-Tools.
+
+## Sandbox im Detail
+
+```
+/usr            ro    Systembinaries (python3, node, dynamische Libraries)
+/srv            ro    vendor/<name> (Upstream-Code, venv, node_modules)
+/data           rw    data/<name> (Cache, Zustand)
+/manifest       ro    servers/<name> (Manifest + Entry-Skript)
+/home/mcp       tmpfs HOME (flüchtig, ohne .ssh, ohne .config)
+/tmp            tmpfs
+/proc /dev            eigene PID-Namespace bzw. minimale Geräte
+```
+
+feste Flags: `--unshare-all --die-with-parent --new-session --cap-drop ALL
+--clearenv`, `LANG/LC_ALL=C.UTF-8`. Der Sandbox-Benutzer behält `uid=1000`,
+Dateien in `/data` bleiben also zugreifbar.
+
+Bewusst **nicht** eingebunden: `$HOME`, `~/.ssh`, `~/.config`, `~/.npm`, GPG-/SSH-Agent,
+D-Bus, Wayland/X11, Podman/Docker-Sockets.
+
+## Secrets
+
+```bash
+install -m 600 /dev/null secrets/scraper-mcp.env
+printf 'PERPLEXITY_API_KEY=...\n' >> secrets/scraper-mcp.env
+```
+
+Der Wrapper liest die Datei **außerhalb** der Sandbox und setzt die Werte per
+`--setenv`. Die Datei selbst wird nicht gemountet und steht nicht in git.
+
+## Grenzen
+
+- bubblewrap ist eine Policy-Engine, kein fertiges Sicherheitsprofil. Wirksam ist nur,
+  was gebunden ist — die Bind-Liste ist deshalb kurz und explizit.
+- Gleicher Kernel: kein Ersatz für eine VM bei wirklich feindseligem Code.
+- Innerhalb der Sandbox darf der Server alles tun, was ihm die Binds erlauben.
+  Tool-Rechte (z. B. „darf jede URL scrapen") regelt der Server, nicht die Sandbox.
+- Prompt Injection über Tool-Ausgaben bleibt ein Risiko; die Sandbox begrenzt den
+  Schaden, nicht die Entscheidung.
+- `network: true` (wie bei scraper-mcp) hebt die Netz-Isolation für diesen Server auf.
+- Der Client selbst (VS Code) läuft ungesandboxt.
+
+## Befehle
+
+| Befehl | Wirkung |
+|---|---|
+| `just list` | Server, Quelle, Runtime |
+| `just doctor` | Voraussetzungen, Sandboxstart, Vendor-Status |
+| `just vendor <name>` | installiert/aktualisiert nach `vendor/`, schreibt `.lock.json` |
+| `just update <name>` | wie vendor, zeigt danach verfügbare Upstream-Tags |
+| `just check [name]` | Isolationstests + `initialize`/`tools/list` je Server |
+| `just mcp-config` | erzeugt `.vscode/mcp.json` (generiert, nicht editieren) |
+| `just run <name>` | Server direkt in der Sandbox starten |

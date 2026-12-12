@@ -1,0 +1,23 @@
+# Sandbox-Daten und installierte Upstream-Server
+vendor/
+data/
+secrets/
+
+# Projekt-lokale Umgebungen
+.venv/
+
+# Python
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+
+# IDE
+.idea/
+
+# Logs
+*.log
+
+# Laufzeit-Cache von Servern ohne CACHE_DIR
+.cache/
