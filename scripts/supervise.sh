@@ -49,8 +49,11 @@ cleanup() {
 }
 
 cmd_run() {
-    trap cleanup TERM INT
+    trap cleanup TERM INT HUP
     mkdir -p "$RUN"
+    # Eigene PID schreiben: setsid kann forken, "$!" in cmd_up ist dann nicht
+    # verlaesslich. "$$" ist die PID dieses Prozesses.
+    printf '%s' "$$" >"$RUN/supervisor.pid"
     local name pid fd
     for name in $(names); do
         rm -f "$RUN/$name.in" "$RUN/$name.pid" "$RUN/$name.log"
@@ -84,8 +87,8 @@ cmd_status() {
     if pid="$(supervisor_pid)"; then
         printf 'Supervisor laeuft (PID %s)\n\n' "$pid"
     else
-        printf 'Supervisor laeuft nicht\n'
-        return 1
+        printf 'kein Supervisor aktiv\n'
+        return 0
     fi
     printf '%-14s %-7s %s\n' SERVER PID LOG
     for name in $(names); do
@@ -107,8 +110,19 @@ cmd_up() {
         return 0
     fi
     mkdir -p "$RUN"
+    rm -f "$RUN/supervisor.pid" "$RUN"/*.pid "$RUN"/*.in
     setsid "$0" __run >"$RUN/supervisor.log" 2>&1 </dev/null &
-    printf '%s' "$!" >"$RUN/supervisor.pid"
+
+    # Auf die vom Supervisor selbst geschriebene PID warten, dann auf die Server.
+    for i in $(seq 1 50); do
+        [[ -f $RUN/supervisor.pid ]] && supervisor_pid >/dev/null && break
+        sleep 0.1
+    done
+    if ! supervisor_pid >/dev/null; then
+        printf 'Supervisor konnte nicht gestartet werden - Log:\n'
+        tail -n 10 "$RUN/supervisor.log" 2>/dev/null
+        return 1
+    fi
 
     for i in $(seq 1 150); do
         ready=1
@@ -118,7 +132,7 @@ cmd_up() {
         ((ready)) && break
         sleep 0.2
     done
-    sleep 1
+    sleep 2
     cmd_status
     for name in $(names); do
         if ! kill -0 "$(cat "$RUN/$name.pid" 2>/dev/null || echo 0)" 2>/dev/null; then
@@ -129,18 +143,36 @@ cmd_up() {
 }
 
 cmd_down() {
-    local pid i
-    if ! pid="$(supervisor_pid)"; then
-        printf 'Supervisor laeuft nicht\n'
-        rm -f "$RUN/supervisor.pid"
-        return 0
+    local name pid i alive
+    # 1. Server direkt beenden - unabhaengig davon, ob der Supervisor noch lebt.
+    for name in $(names); do
+        [[ -f $RUN/$name.pid ]] || continue
+        kill -TERM "$(cat "$RUN/$name.pid")" 2>/dev/null || true
+    done
+
+    # 2. Supervisor beenden (falls vorhanden).
+    if pid="$(supervisor_pid)"; then
+        kill -TERM "$pid" 2>/dev/null || true
     fi
-    kill -TERM "$pid" 2>/dev/null || true
+
+    # 3. Auf das Ende der Server warten.
     for i in $(seq 1 50); do
-        kill -0 "$pid" 2>/dev/null || break
+        alive=0
+        for name in $(names); do
+            [[ -f $RUN/$name.pid ]] || continue
+            kill -0 "$(cat "$RUN/$name.pid")" 2>/dev/null && alive=1
+        done
+        ((alive)) || break
         sleep 0.2
     done
-    kill -KILL "$pid" 2>/dev/null || true
+
+    # 4. Reste hart beenden.
+    for name in $(names); do
+        [[ -f $RUN/$name.pid ]] || continue
+        kill -KILL "$(cat "$RUN/$name.pid")" 2>/dev/null || true
+    done
+    [[ -n ${pid:-} ]] && kill -KILL "$pid" 2>/dev/null || true
+
     rm -f "$RUN/supervisor.pid" "$RUN"/*.pid "$RUN"/*.in
     printf 'alle Server gestoppt\n'
 }
