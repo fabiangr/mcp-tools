@@ -69,6 +69,7 @@ tests/                   Isolationstests und Fixtures
 | `runtime.workdir` | Arbeitsverzeichnis in der Sandbox, Default `{data}` |
 | `runtime.env` | zusätzliche Umgebungsvariablen (Werte dürfen Platzhalter nutzen) |
 | `runtime.dirs` | Verzeichnisse unter `{data}`, die vor dem Start angelegt werden |
+| `runtime.node` | optionaler Node-Binärpfad, wenn das System-Node zu alt ist |
 | `runtime.ro` | zusätzliche Read-only-Binds (z. B. `/usr/share/zoneinfo`) |
 | `expose` | `true` = Eintrag in `.vscode/mcp.json` |
 

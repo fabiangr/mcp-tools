@@ -99,7 +99,14 @@ DATA="$ROOT/data/$NAME"
 
 # --------------------------------------------------------------- Platzhalter -
 
-NODE_BIN="$(command -v node || echo /usr/bin/node)"
+# Optionaler Node-Pfad pro Manifest (z. B. /usr/bin/node24, wenn das
+# System-Node zu alt fuer den Server ist).
+NODE_BIN="$(jq -r '.runtime.node // empty' "$MANIFEST")"
+if [[ -n $NODE_BIN ]]; then
+    [[ -x $NODE_BIN ]] || die "runtime.node ist nicht ausfuehrbar: $NODE_BIN"
+else
+    NODE_BIN="$(command -v node || echo /usr/bin/node)"
+fi
 
 expand() {
     local s="$1"
