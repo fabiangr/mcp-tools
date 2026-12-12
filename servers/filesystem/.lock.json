@@ -1,0 +1,15 @@
+{
+  "name": "filesystem",
+  "runtime": {
+    "kind": "node",
+    "python": "3.15.2",
+    "node": "v24.22.3"
+  },
+  "source": {
+    "type": "npm",
+    "package": "@modelcontextprotocol/server-filesystem",
+    "version": "2.4.3"
+  },
+  "built_at": "2026-12-12T10:15:10Z",
+  "packages": []
+}

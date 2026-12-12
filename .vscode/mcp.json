@@ -1,5 +1,13 @@
 {
   "servers": {
+    "filesystem": {
+      "type": "stdio",
+      "command": "/home/fabi/Projekte/mcp-tools/bin/mcp-sandbox",
+      "args": [
+        "--server",
+        "filesystem"
+      ]
+    },
     "git": {
       "type": "stdio",
       "command": "/home/fabi/Projekte/mcp-tools/bin/mcp-sandbox",

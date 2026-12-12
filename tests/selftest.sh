@@ -61,7 +61,7 @@ handshake() {
     out="$(
         {
             printf '%s\n' "$INIT" "$INITED" "$LIST"
-            sleep 6
+            sleep 4
         } | timeout 60 "$ROOT/bin/mcp-sandbox" --server "$name" 2>"$err"
     )"
     rc=$?

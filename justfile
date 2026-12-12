@@ -35,6 +35,10 @@ update name:
 mcp-config:
     @{{root}}/scripts/gen-mcp-config.sh
 
+# Server in die Cline-Config eintragen (mergt, ersetzt nicht)
+cline-config:
+    @{{root}}/scripts/gen-cline-config.sh
+
 # Server direkt in der Sandbox starten (Debugging, ohne Client)
 run name *ARGS:
     @{{root}}/bin/mcp-sandbox --server {{name}} {{ARGS}}

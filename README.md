@@ -141,6 +141,20 @@ keine Netz-Ausnahme braucht.
 - Der Server bringt 14 Tools mit (`git_status`, `git_diff*`, `git_add`, `git_commit`,
   `git_log`, `git_branch`, `git_merge`, …) und zwei Prompts.
 
+## filesystem (Node, ohne Netz)
+
+`@modelcontextprotocol/server-filesystem` 2.4.3 – verlangt **Node ≥ 24**, deshalb
+zeigt `runtime.node` auf `/usr/bin/node-24` (das System-`node` kann parallel 22 sein).
+
+- Erlaubte Verzeichnisse nur per CLI-Argument → `/data/workspace`.
+- Doppelte Absicherung: Whitelist des Servers **und** Sandbox, in der nur `/data`
+  existiert.
+- 16 Tools, u. a. `read_file`, `write_file`, `edit_file`, `search_files`,
+  `directory_tree`, `list_allowed_directories`.
+- Read-only-Variante: `--read-only` in `entry` ergänzen – dann registriert der Server
+  nur noch lesende Tools. Für ein einzelnes geschütztes Verzeichnis:
+  `--read-only-dir /data/reference`.
+
 ## Sandbox im Detail
 
 ```
@@ -192,4 +206,19 @@ Der Wrapper liest die Datei **außerhalb** der Sandbox und setzt die Werte per
 | `just update <name>` | wie vendor, zeigt danach verfügbare Upstream-Tags |
 | `just check [name]` | Isolationstests + `initialize`/`tools/list` je Server |
 | `just mcp-config` | erzeugt `.vscode/mcp.json` (generiert, nicht editieren) |
+| `just cline-config` | merged alle exponierten Server in die Cline-Config |
 | `just run <name>` | Server direkt in der Sandbox starten |
+| `just up` / `just down` | alle Server als Hintergrundprozesse starten/stoppen (Diagnose) |
+| `just status` | laufende Prozesse und Logpfade |
+| `just logs <name>` | Log eines laufenden Servers verfolgen |
+| `just send <name> '<json>'` | JSON-RPC an einen laufenden Server senden |
+
+## Client-Anbindung
+
+- **Cline**: `just cline-config` merged alle `expose: true`-Server in
+  `~/.cline/data/settings/cline_mcp_settings.json` (Backup daneben, andere Server
+  bleiben erhalten). Pfad überschreibbar mit `CLINE_MCP_SETTINGS`. Danach in Cline
+  die MCP-Server neu laden.
+- **VS Code**: `just mcp-config` erzeugt `.vscode/mcp.json` mit denselben Einträgen.
+- **Nicht mischen**: `just up` ist nur für Diagnose gedacht. Echte Clients starten
+  ihre Server selbst per stdio – ein Server kann nicht zwei stdin-Clients bedienen.

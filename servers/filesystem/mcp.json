@@ -1,0 +1,21 @@
+{
+  "name": "filesystem",
+  "description": "Dateien im Workspace lesen und schreiben (offizieller Node-Server)",
+  "source": {
+    "type": "npm",
+    "package": "@modelcontextprotocol/server-filesystem",
+    "version": "2.4.3"
+  },
+  "runtime": {
+    "kind": "node",
+    "node": "/usr/bin/node-24",
+    "entry": [
+      "{node}",
+      "{vendor}/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js",
+      "{data}/workspace"
+    ],
+    "network": false,
+    "dirs": ["{data}/workspace"]
+  },
+  "expose": true
+}
