@@ -13,6 +13,8 @@ fail() {
 
 # /home/fabi existiert nur als leeres Parent-Verzeichnis fuer den data/-Bind.
 # Entscheidend ist, dass keine Inhalte des echten Homes sichtbar sind.
+# Hinweis: Diese Pfade sind maschinenspezifisch. Auf einem System mit anderem
+# Benutzer existieren sie nicht, und die Checks laufen ins Leere.
 for path in /home/fabi/.ssh /home/fabi/.bashrc /home/fabi/.config \
     /home/fabi/Projekte/mcp-tools/.git /home/fabi/Projekte/mcp-tools/justfile; do
     [ ! -e "$path" ] || fail "$path ist sichtbar"

@@ -19,9 +19,9 @@ dass `stdin`/`stdout` unverändert beim Client ankommen.
 
 ```bash
 just doctor          # bwrap, jq, node, Sandboxstart prüfen
-just vendor scraper-mcp
+just vendor          # alle Server nach vendor/ holen (einzeln: just vendor <name>)
 just check           # Isolationstests + MCP-Handshake
-just mcp-config      # .vscode/mcp.json erzeugen
+just cline-config    # Server in die Cline-Config eintragen
 just list            # Server, Quelle, Runtime
 ```
 
@@ -30,16 +30,17 @@ just list            # Server, Quelle, Runtime
 ## Struktur
 
 ```
-bin/mcp-sandbox          Wrapper: Manifest -> bwrap -> Server (stdio)
-scripts/vendor.sh        holt/installiert Upstream-Code nach vendor/<name>/
-scripts/doctor.sh        Voraussetzungen und Sandboxstart prüfen
-scripts/gen-mcp-config.sh erzeugt .vscode/mcp.json aus "expose": true
-servers/<name>/mcp.json  Manifest (versioniert)
-servers/<name>/.lock.json Provenienz: Commit/Version, Build-Zeit, Paketliste
-vendor/<name>/           installierter Code + eigene venv/node_modules (nicht in git)
-data/<name>/             einziger beschreibbarer Pfad, sichtbar als /data (nicht in git)
-secrets/<name>.env       optionale Secrets, 0600, nicht in git, nicht gemountet
-tests/                   Isolationstests und Fixtures
+bin/mcp-sandbox              Wrapper: Manifest -> bwrap -> Server (stdio)
+scripts/vendor.sh            holt/installiert Upstream-Code nach vendor/<name>/
+scripts/doctor.sh            Voraussetzungen und Sandboxstart prüfen
+scripts/gen-cline-config.sh  trägt exponierte Server in die Cline-Config ein
+scripts/supervise.sh         alle Server als Hintergrundprozesse (Diagnose)
+servers/<name>/mcp.json      Manifest (versioniert)
+servers/<name>/.lock.json    Provenienz: Commit/Version, Build-Zeit, Paketliste
+vendor/<name>/               installierter Code + eigene venv/node_modules (nicht in git)
+data/<name>/                 einziger beschreibbarer Pfad, sichtbar als /data (nicht in git)
+secrets/<name>.env           optionale Secrets, 0600, nicht in git, nicht gemountet
+tests/                       Isolationstests und Fixtures
 ```
 
 ## Manifest
@@ -71,7 +72,7 @@ tests/                   Isolationstests und Fixtures
 | `runtime.dirs` | Verzeichnisse unter `{data}`, die vor dem Start angelegt werden |
 | `runtime.node` | optionaler Node-Binärpfad, wenn das System-Node zu alt ist |
 | `runtime.ro` | zusätzliche Read-only-Binds (z. B. `/usr/share/zoneinfo`) |
-| `expose` | `true` = Eintrag in `.vscode/mcp.json` |
+| `expose` | `true` = Server wird in die Cline-Config aufgenommen (`just cline-config`) |
 
 Platzhalter: `{vendor}` → `/srv`, `{data}` → `/data`, `{server}` → `/manifest`,
 `{python}` → `/srv/venv/bin/python`, `{node}` → Host-`node`, `{sandbox}` → `/home/mcp`.
@@ -86,7 +87,7 @@ mkdir -p servers/<name>
 $EDITOR servers/<name>/mcp.json
 just vendor <name>     # holt die Quelle, schreibt .lock.json
 just check <name>      # Handshake prüfen
-just mcp-config        # Client-Konfiguration neu erzeugen
+just cline-config      # in die Cline-Config eintragen
 ```
 
 Beispiele für `source`:
@@ -144,7 +145,7 @@ keine Netz-Ausnahme braucht.
 ## filesystem (Node, ohne Netz)
 
 `@modelcontextprotocol/server-filesystem` 2.4.3 – verlangt **Node ≥ 24**, deshalb
-zeigt `runtime.node` auf `/usr/bin/node-24` (das System-`node` kann parallel 22 sein).
+pinnt `runtime.node` den Pfad `/usr/bin/node-24`, statt dem System-`node` zu folgen.
 
 - Erlaubte Verzeichnisse nur per CLI-Argument → `/data/workspace`.
 - Doppelte Absicherung: Whitelist des Servers **und** Sandbox, in der nur `/data`
@@ -194,7 +195,7 @@ Der Wrapper liest die Datei **außerhalb** der Sandbox und setzt die Werte per
 - Prompt Injection über Tool-Ausgaben bleibt ein Risiko; die Sandbox begrenzt den
   Schaden, nicht die Entscheidung.
 - `network: true` (wie bei scraper-mcp) hebt die Netz-Isolation für diesen Server auf.
-- Der Client selbst (VS Code) läuft ungesandboxt.
+- Der Client selbst (Cline in der IDE) läuft ungesandboxt.
 
 ## Befehle
 
@@ -203,9 +204,9 @@ Der Wrapper liest die Datei **außerhalb** der Sandbox und setzt die Werte per
 | `just list` | Server, Quelle, Runtime |
 | `just doctor` | Voraussetzungen, Sandboxstart, Vendor-Status |
 | `just vendor <name>` | installiert/aktualisiert nach `vendor/`, schreibt `.lock.json` |
+| `just vendor` | alle Server nacheinander |
 | `just update <name>` | wie vendor, zeigt danach verfügbare Upstream-Tags |
 | `just check [name]` | Isolationstests + `initialize`/`tools/list` je Server |
-| `just mcp-config` | erzeugt `.vscode/mcp.json` (generiert, nicht editieren) |
 | `just cline-config` | merged alle exponierten Server in die Cline-Config |
 | `just run <name>` | Server direkt in der Sandbox starten |
 | `just up` / `just down` | alle Server als Hintergrundprozesse starten/stoppen (Diagnose) |
@@ -217,8 +218,10 @@ Der Wrapper liest die Datei **außerhalb** der Sandbox und setzt die Werte per
 
 - **Cline**: `just cline-config` merged alle `expose: true`-Server in
   `~/.cline/data/settings/cline_mcp_settings.json` (Backup daneben, andere Server
-  bleiben erhalten). Pfad überschreibbar mit `CLINE_MCP_SETTINGS`. Danach in Cline
-  die MCP-Server neu laden.
-- **VS Code**: `just mcp-config` erzeugt `.vscode/mcp.json` mit denselben Einträgen.
+  bleiben erhalten, nur die fünf neuesten Backups). Pfad überschreibbar mit
+  `CLINE_MCP_SETTINGS`. Danach in Cline die MCP-Server neu laden; nach
+  Manifest-Änderungen `just cline-config` erneut ausführen.
+- **Andere Clients**: kein generierter Weg. `command` ist immer
+  `<Projekt>/bin/mcp-sandbox`, `args` sind `["--server", "<name>"]`.
 - **Nicht mischen**: `just up` ist nur für Diagnose gedacht. Echte Clients starten
   ihre Server selbst per stdio – ein Server kann nicht zwei stdin-Clients bedienen.

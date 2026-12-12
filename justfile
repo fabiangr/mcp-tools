@@ -23,8 +23,8 @@ doctor:
 check name='':
     @{{root}}/tests/selftest.sh {{name}}
 
-# Upstream-Server nach vendor/<name>/ installieren (rebuild)
-vendor name:
+# Upstream-Server nach vendor/<name>/ installieren (ohne Name: alle)
+vendor name='':
     @{{root}}/scripts/vendor.sh {{name}}
 
 # Wie vendor, zeigt danach die verfügbaren Upstream-Tags
@@ -32,9 +32,6 @@ update name:
     @{{root}}/scripts/vendor.sh {{name}} --show-tags
 
 # .vscode/mcp.json aus allen exponierten Manifesten erzeugen
-mcp-config:
-    @{{root}}/scripts/gen-mcp-config.sh
-
 # Server in die Cline-Config eintragen (mergt, ersetzt nicht)
 cline-config:
     @{{root}}/scripts/gen-cline-config.sh

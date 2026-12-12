@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # mcp-sandbox - startet einen MCP-Server isoliert in bubblewrap.
 #
-# Der MCP-Client (VS Code, Claude Desktop, ...) ruft dieses Skript als "command"
+# Der MCP-Client (Cline, Claude Desktop, ...) ruft dieses Skript als "command"
 # auf. Es liest servers/<name>/mcp.json, baut die bwrap-Argumente und startet
 # den Server mit unveraendertem stdin/stdout/stderr - stdio bleibt also erhalten.
 #
@@ -21,7 +21,6 @@ SANDBOX_SERVER="/manifest"
 SERVER=""
 MANIFEST=""
 PRINT_CMD=0
-NET_OVERRIDE=""
 
 die() { printf 'mcp-sandbox: %s\n' "$*" >&2; exit 1; }
 
@@ -37,8 +36,6 @@ Optionen:
   --server NAME    Manifest servers/NAME/mcp.json verwenden
   --manifest PFAD  Manifest direkt angeben
   --print-cmd      Nur den bwrap-Aufruf ausgeben, nichts starten
-  --net            Netzwerk-Policy des Manifests auf "an" setzen
-  --no-net         Netzwerk-Policy des Manifests auf "aus" setzen
   -h, --help       Diese Hilfe anzeigen
 
 Alles nach "--" wird an den Serverprozess angehaengt.
@@ -60,8 +57,6 @@ while (($#)); do
             shift 2
             ;;
         --print-cmd) PRINT_CMD=1; shift ;;
-        --net) NET_OVERRIDE=true; shift ;;
-        --no-net) NET_OVERRIDE=false; shift ;;
         -h | --help) usage; exit 0 ;;
         --) shift; break ;;
         -*) die "unbekannte Option: $1 (siehe --help)" ;;
@@ -92,7 +87,6 @@ NAME="$(jq -r '.name // empty' "$MANIFEST")"
 KIND="$(jq -r '.runtime.kind // "binary"' "$MANIFEST")"
 NETWORK="$(jq -r '.runtime.network // false' "$MANIFEST")"
 WORKDIR_TEMPLATE="$(jq -r '.runtime.workdir // "{data}"' "$MANIFEST")"
-[[ -n $NET_OVERRIDE ]] && NETWORK="$NET_OVERRIDE"
 
 VENDOR="$ROOT/vendor/$NAME"
 DATA="$ROOT/data/$NAME"
@@ -151,7 +145,7 @@ args=(
     --hostname mcp-sandbox
     --cap-drop ALL
     --clearenv
-    --size 268435456
+    --size 268435456      # /tmp begrenzen: 256 MB
     --tmpfs "$SANDBOX_TMP"
     --proc /proc
     --dev /dev
@@ -160,7 +154,7 @@ args=(
     --symlink usr/lib64 /lib64
     --symlink usr/bin /bin
     --symlink usr/sbin /sbin
-    --size 67108864
+    --size 67108864       # HOME begrenzen: 64 MB
     --tmpfs "$SANDBOX_HOME"
     --dir "$SANDBOX_HOME/.cache"
     --setenv HOME "$SANDBOX_HOME"

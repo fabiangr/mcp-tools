@@ -5,9 +5,7 @@
   "runtime": {
     "kind": "binary",
     "entry": ["/bin/cat"],
-    "network": false,
-    "ro": [],
-    "rw": []
+    "network": false
   },
   "expose": false
 }

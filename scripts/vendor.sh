@@ -26,7 +26,20 @@ while (($#)); do
             ;;
     esac
 done
-[[ -n $NAME ]] || die "Aufruf: scripts/vendor.sh <name> [--show-tags]"
+
+# Ohne Name: alle Server nacheinander vendoren.
+if [[ -z $NAME ]]; then
+    [[ $SHOW_TAGS == 0 ]] || die "--show-tags braucht einen Servernamen"
+    shopt -s nullglob
+    manifests=("$ROOT"/servers/*/mcp.json)
+    ((${#manifests[@]})) || die "keine Manifeste unter servers/"
+    for m in "${manifests[@]}"; do
+        n="$(jq -r '.name // empty' "$m")"
+        [[ -n $n ]] || die "$(basename "$(dirname "$m")")/mcp.json ohne name"
+        "$0" "$n"
+    done
+    exit 0
+fi
 
 MANIFEST="$ROOT/servers/$NAME/mcp.json"
 [[ -f $MANIFEST ]] || die "Manifest nicht gefunden: $MANIFEST"
@@ -116,6 +129,16 @@ esac
 COMMIT=""
 [[ $TYPE == git ]] && COMMIT="$(resolve_commit)"
 
+# Node-Version wie zur Laufzeit bestimmen: runtime.node hat Vorrang vor dem
+# System-Node (siehe mcp-sandbox). Sonst wuerde .lock.json eine falsche
+# Version beschreiben.
+NODE_BIN="$(jq -r '.runtime.node // empty' "$MANIFEST")"
+[[ -n $NODE_BIN ]] || NODE_BIN="$(command -v node || true)"
+NODE_VER="-"
+if [[ -n $NODE_BIN && -x $NODE_BIN ]]; then
+    NODE_VER="$("$NODE_BIN" -v 2>/dev/null || echo '-')"
+fi
+
 LOCKS="$ROOT/servers/$NAME/.lock.json"
 jq -n \
     --arg name "$NAME" \
@@ -128,7 +151,7 @@ jq -n \
     --arg kind "$KIND" \
     --arg built_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     --arg python "$(python3 -V 2>&1 | awk '{print $2}')" \
-    --arg node "$(node -v 2>/dev/null || echo '-')" \
+    --arg node "$NODE_VER" \
     --argjson packages "$PACKAGES" \
     '{
         name: $name,

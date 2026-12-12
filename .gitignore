@@ -24,3 +24,6 @@ __pycache__/
 
 # Supervisor-Logs und FIFOs
 .run/
+
+# generierte/lokale Client-Configs
+.vscode/

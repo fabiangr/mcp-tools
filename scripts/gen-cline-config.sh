@@ -22,6 +22,12 @@ manifests=("$ROOT"/servers/*/mcp.json)
 ((${#manifests[@]})) || die "keine Manifeste unter servers/"
 
 cp -a -- "$TARGET" "$TARGET.bak-$(date +%Y%m%d-%H%M%S)"
+# Nur die fuenf juengsten Backups behalten.
+shopt -s nullglob
+backups=("$TARGET".bak-*)
+if ((${#backups[@]} > 5)); then
+    printf '%s\n' "${backups[@]}" | sort -r | tail -n +6 | xargs -r -d '\n' rm -f --
+fi
 
 jq --arg cmd "$ROOT/bin/mcp-sandbox" \
     --slurpfile manifests <(jq -s '.' "${manifests[@]}") '

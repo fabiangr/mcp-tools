@@ -10,7 +10,7 @@
     "package": "mcp-server-git",
     "version": "2026.12.11"
   },
-  "built_at": "2026-12-12T10:04:27Z",
+  "built_at": "2026-12-12T10:32:01Z",
   "packages": [
     "annotated-types==0.8.0",
     "anyio==4.16.0",
