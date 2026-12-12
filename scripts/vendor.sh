@@ -97,6 +97,7 @@ case "$KIND" in
         ;;
     node)
         command -v npm >/dev/null 2>&1 || die "npm fehlt"
+        NODE_PREFIX="$VENDOR"
         case "$TYPE" in
             npm)
                 [[ -n $PKG && -n $VER ]] || die "source.package und source.version sind Pflicht"
@@ -105,6 +106,7 @@ case "$KIND" in
                 ;;
             git)
                 [[ -n $URL && -n $REF ]] || die "source.url und source.ref sind Pflicht"
+                NODE_PREFIX="$VENDOR/app"
                 git clone --quiet --depth 1 --branch "$REF" "$URL" "$VENDOR/app"
                 (
                     cd "$VENDOR/app"
@@ -113,6 +115,12 @@ case "$KIND" in
                 ;;
             *) die "source.type '$TYPE' passt nicht zu runtime.kind 'node'" ;;
         esac
+        # Provenienz wie bei Python: installierte Abhaengigkeiten mit Version.
+        # "npm ls --long" liefert je Zeile "pfad:name@version"; die erste Zeile
+        # ist das Projekt selbst und faellt weg.
+        PACKAGES="$(jq -R -s 'split("\n") | map(select(length > 0))' \
+            < <(npm ls --all --parseable --long --prefix "$NODE_PREFIX" 2>/dev/null |
+                tail -n +2 | sed 's/^[^:]*://' | sort -u))"
         ;;
     binary)
         case "$TYPE" in
