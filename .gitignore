@@ -21,3 +21,6 @@ __pycache__/
 
 # Laufzeit-Cache von Servern ohne CACHE_DIR
 .cache/
+
+# Supervisor-Logs und FIFOs
+.run/

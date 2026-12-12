@@ -38,3 +38,23 @@ mcp-config:
 # Server direkt in der Sandbox starten (Debugging, ohne Client)
 run name *ARGS:
     @{{root}}/bin/mcp-sandbox --server {{name}} {{ARGS}}
+
+# Alle Server als Hintergrundprozesse starten (nur fuer Diagnose/Tests)
+up:
+    @{{root}}/scripts/supervise.sh up
+
+# Alle Hintergrundprozesse stoppen
+down:
+    @{{root}}/scripts/supervise.sh down
+
+# Laufende Hintergrundprozesse anzeigen
+status:
+    @{{root}}/scripts/supervise.sh status
+
+# Log eines laufenden Servers verfolgen
+logs name:
+    @tail -n 40 -f {{root}}/.run/{{name}}.log
+
+# JSON-RPC-Nachricht an einen laufenden Server senden
+send name json:
+    @{{root}}/scripts/supervise.sh send {{name}} {{quote(json)}}
