@@ -144,6 +144,7 @@ args=(
     --hostname mcp-sandbox
     --cap-drop ALL
     --clearenv
+    --size 268435456
     --tmpfs "$SANDBOX_TMP"
     --proc /proc
     --dev /dev
@@ -152,6 +153,7 @@ args=(
     --symlink usr/lib64 /lib64
     --symlink usr/bin /bin
     --symlink usr/sbin /sbin
+    --size 67108864
     --tmpfs "$SANDBOX_HOME"
     --dir "$SANDBOX_HOME/.cache"
     --setenv HOME "$SANDBOX_HOME"
@@ -214,13 +216,23 @@ if [[ -f $SECRETS_FILE ]]; then
     done <"$SECRETS_FILE"
 fi
 
-# Arbeitsverzeichnis muss im Sandbox-Namespace existieren.
+# Arbeitsverzeichnis: Sandbox-Pfade sind immer vorhanden, Host-Pfade muessen
+# existieren, sonst faellt der Server auf das (leere) Home zurueck.
 WORKDIR="$(expand "$WORKDIR_TEMPLATE")"
-[[ -d $WORKDIR ]] || WORKDIR="$SANDBOX_HOME"
+case "$WORKDIR" in
+    "$SANDBOX_DATA" | "$SANDBOX_DATA"/* | \
+        "$SANDBOX_VENDOR" | "$SANDBOX_VENDOR"/* | \
+        "$SANDBOX_SERVER" | "$SANDBOX_SERVER"/* | \
+        "$SANDBOX_HOME" | "$SANDBOX_HOME"/* | \
+        "$SANDBOX_TMP" | "$SANDBOX_TMP"/* | /usr | /usr/*) ;;
+    *) [[ -d $WORKDIR ]] || WORKDIR="$SANDBOX_HOME" ;;
+esac
 args+=(--chdir "$WORKDIR")
 
 argv=(bwrap "${args[@]}" "${ENTRY[@]}")
-((${#EXTRA[@]})) && argv+=("${EXTRA[@]}")
+if ((${#EXTRA[@]})); then
+    argv+=("${EXTRA[@]}")
+fi
 
 if [[ $PRINT_CMD == 1 ]]; then
     printf '%q ' "${argv[@]}"

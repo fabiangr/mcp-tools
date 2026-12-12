@@ -9,6 +9,7 @@ fail() {
 }
 
 [ "$HOME" = "/home/mcp" ] || fail "HOME ist '$HOME', erwartet /home/mcp"
+[ "$(pwd)" = "/data" ] || fail "Arbeitsverzeichnis ist $(pwd), erwartet /data"
 
 # /home/fabi existiert nur als leeres Parent-Verzeichnis fuer den data/-Bind.
 # Entscheidend ist, dass keine Inhalte des echten Homes sichtbar sind.
