@@ -165,6 +165,20 @@ pinnt `runtime.node` den Pfad `/usr/bin/node-24`, statt dem System-`node` zu fol
   nur noch lesende Tools. Für ein einzelnes geschütztes Verzeichnis:
   `--read-only-dir /data/reference`.
 
+## memory (Node, ohne Netz)
+
+`@modelcontextprotocol/server-memory` 2.2.3 – Knowledge-Graph-Gedächtnis, das der
+Agent über Sessions hinweg fortschreibt. Verlangt wie `filesystem` **Node ≥ 24**,
+daher `runtime.node = /usr/bin/node-24`.
+
+- Zustand: `MEMORY_FILE_PATH=/data/memory.json` → `data/memory/memory.json`,
+  also der einzige schreibbare Pfad. `network: false`, kein Host-Bind, kein Secret.
+- 9 Tools: `create_entities`, `create_relations`, `add_observations`,
+  `delete_entities`, `delete_observations`, `delete_relations`, `read_graph`,
+  `search_nodes`, `open_nodes`.
+- Der Graph verlässt die Sandbox nicht; `data/memory/memory.json` löschen setzt
+  das Gedächtnis zurück.
+
 ## Sandbox im Detail
 
 ```

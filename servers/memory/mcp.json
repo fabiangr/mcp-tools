@@ -1,0 +1,22 @@
+{
+  "name": "memory",
+  "description": "Persistentes Knowledge-Graph-Gedächtnis über Sessions hinweg (offizieller Node-Server)",
+  "source": {
+    "type": "npm",
+    "package": "@modelcontextprotocol/server-memory",
+    "version": "2.2.3"
+  },
+  "runtime": {
+    "kind": "node",
+    "node": "/usr/bin/node-24",
+    "entry": [
+      "{node}",
+      "{vendor}/node_modules/@modelcontextprotocol/server-memory/dist/index.js"
+    ],
+    "network": false,
+    "env": {
+      "MEMORY_FILE_PATH": "{data}/memory.json"
+    }
+  },
+  "expose": true
+}
