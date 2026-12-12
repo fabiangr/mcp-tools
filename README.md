@@ -10,7 +10,10 @@ dass `stdin`/`stdout` unverändert beim Client ankommen.
 
 - **stdio bleibt**: Der Client spricht direkt mit dem Serverprozess, kein Port, kein Proxy.
 - **Isolation per Policy**: In der Sandbox existieren nur `/srv`, `/data`, `/manifest`,
-  `/usr` (lesbar), `/tmp` und `/home/mcp`. Kein `~`, kein `~/.ssh`, kein D-Bus, kein Netz.
+  `/usr` (lesbar) und `/tmp` (mit dem Sandbox-HOME `/tmp/home`). Kein `~`, kein
+  `~/.ssh`, kein D-Bus, kein Netz. Ein Manifest kann per `rootRo`/`rw` optieren:
+  filesystem und git binden das gesamte Dateisystem (nur lesbar) plus `/home`
+  (schreibbar) ein.
 - **Build ≠ Runtime**: Upstream-Code wird mit Netz nach `vendor/` geholt (Build) und
   danach ohne Netz nur lesbar in die Sandbox gemountet (Runtime).
 - **Ein neuer Server = ein Manifest**. Am Wrapper ändert sich nichts.
@@ -72,6 +75,8 @@ tests/                       Isolationstests und Fixtures
 | `runtime.dirs` | Verzeichnisse unter `{data}`, die vor dem Start angelegt werden |
 | `runtime.node` | optionaler Node-Binärpfad, wenn das System-Node zu alt ist |
 | `runtime.ro` | zusätzliche Read-only-Binds (z. B. `/usr/share/zoneinfo`) |
+| `runtime.rootRo` | `true` = vorhandene Top-Level-Verzeichnisse des Hosts (`/etc`, `/usr`, `/home`, `/opt`, `/srv`, `/var`, …) read-only einbinden |
+| `runtime.rw` | Host-Pfade, die zusätzlich schreibbar eingebunden werden (z. B. `["/home"]`) |
 | `expose` | `true` = Server wird in die Cline-Config aufgenommen (`just cline-config`) |
 
 Platzhalter: `{vendor}` → `/srv`, `{data}` → `/data`, `{server}` → `/manifest`,
@@ -123,8 +128,9 @@ Besonderheiten, die im Manifest bzw. im Entry-Skript stecken:
 `network: false` bestehen. Das ist der Fall, der zeigt, dass echte Funktionalität
 keine Netz-Ausnahme braucht.
 
-- Repos liegen unter `data/git/repos/`, in der Sandbox sichtbar als `/data/repos`.
-  `runtime.dirs` legt den Ordner beim Start an.
+- Repos liegen unter `data/git/repos/` (Sandbox: `/data/repos`) — zusätzlich sieht der
+  Server dank `rootRo: true` alle Repos im System und kann dank `rw: ["/home"]` in
+  Repos unter `/home` committen. Repos außerhalb von `/home` sind nur lesbar.
 - **Kein `~/.gitconfig`** in der Sandbox: Die Identität kommt über
   `GIT_AUTHOR_*`/`GIT_COMMITTER_*` aus dem Manifest. Ohne diese Variablen scheitert
   `git_commit` mit „Author identity unknown".
@@ -147,9 +153,12 @@ keine Netz-Ausnahme braucht.
 `@modelcontextprotocol/server-filesystem` 2.4.3 – verlangt **Node ≥ 24**, deshalb
 pinnt `runtime.node` den Pfad `/usr/bin/node-24`, statt dem System-`node` zu folgen.
 
-- Erlaubte Verzeichnisse nur per CLI-Argument → `/data/workspace`.
-- Doppelte Absicherung: Whitelist des Servers **und** Sandbox, in der nur `/data`
-  existiert.
+- Erlaubtes Verzeichnis per CLI-Argument → `/` (gesamtes Dateisystem der Sandbox).
+- Doppelte Absicherung bleibt: Whitelist des Servers **und** Sandbox. `rootRo: true`
+  bindet die Host-Top-Level-Verzeichnisse read-only ein, `rw: ["/home"]` macht
+  `/home` schreibbar. Schreiben gelingt also nur dort, wo der Sandbox-Benutzer
+  (uid 1000) Rechte hat und der Pfad unter einem rw-Bind liegt. `/run`, `/sys`,
+  `/dev` und `/tmp` werden nie gespiegelt (Sockets, tmpfs).
 - 16 Tools, u. a. `read_file`, `write_file`, `edit_file`, `search_files`,
   `directory_tree`, `list_allowed_directories`.
 - Read-only-Variante: `--read-only` in `entry` ergänzen – dann registriert der Server
@@ -163,7 +172,9 @@ pinnt `runtime.node` den Pfad `/usr/bin/node-24`, statt dem System-`node` zu fol
 /srv            ro    vendor/<name> (Upstream-Code, venv, node_modules)
 /data           rw    data/<name> (Cache, Zustand)
 /manifest       ro    servers/<name> (Manifest + Entry-Skript)
-/home/mcp       tmpfs HOME (flüchtig, ohne .ssh, ohne .config)
+/etc /usr /home  ro    optional: Host-Top-Level-Dirs (runtime.rootRo)
+/home           rw    optional: Host-Home schreibbar (runtime.rw)
+/tmp/home       tmpfs HOME (flüchtig, ohne .ssh, ohne .config)
 /tmp            tmpfs
 /proc /dev            eigene PID-Namespace bzw. minimale Geräte
 ```
@@ -172,8 +183,11 @@ feste Flags: `--unshare-all --die-with-parent --new-session --cap-drop ALL
 --clearenv`, `LANG/LC_ALL=C.UTF-8`. Der Sandbox-Benutzer behält `uid=1000`,
 Dateien in `/data` bleiben also zugreifbar.
 
-Bewusst **nicht** eingebunden: `$HOME`, `~/.ssh`, `~/.config`, `~/.npm`, GPG-/SSH-Agent,
-D-Bus, Wayland/X11, Podman/Docker-Sockets.
+Bewusst **nicht** eingebunden (sofern das Manifest nicht optiert): `$HOME`,
+`~/.ssh`, `~/.config`, `~/.npm`, GPG-/SSH-Agent, D-Bus, Wayland/X11,
+Podman/Docker-Sockets. filesystem und git optieren ein: gesamtes Dateisystem (ro)
+plus `/home` (rw) — SSH-Keys, Agenten und D-Bus bleiben trotzdem draußen, und der
+Sandbox-Benutzer behält uid 1000.
 
 ## Secrets
 
@@ -218,9 +232,12 @@ Der Wrapper liest die Datei **außerhalb** der Sandbox und setzt die Werte per
 
 - **Cline**: `just cline-config` merged alle `expose: true`-Server in
   `~/.cline/data/settings/cline_mcp_settings.json` (Backup daneben, andere Server
-  bleiben erhalten, nur die fünf neuesten Backups). Pfad überschreibbar mit
+  bleiben erhalten, nur die fünf neuesten Backups). Ein bereits gesetztes
+  `autoApprove` bleibt beim Merge erhalten. Pfad überschreibbar mit
   `CLINE_MCP_SETTINGS`. Danach in Cline die MCP-Server neu laden; nach
   Manifest-Änderungen `just cline-config` erneut ausführen.
+- **Globale Cline-Regeln** (projektübergreifend): liegen unter
+  `~/Dokumente/Cline/Rules/*.md`, z. B. `mcp-vorrang.md` für die MCP-Bevorzugung.
 - **Andere Clients**: kein generierter Weg. `command` ist immer
   `<Projekt>/bin/mcp-sandbox`, `args` sind `["--server", "<name>"]`.
 - **Nicht mischen**: `just up` ist nur für Diagnose gedacht. Echte Clients starten

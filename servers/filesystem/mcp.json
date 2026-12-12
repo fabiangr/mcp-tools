@@ -1,6 +1,6 @@
 {
   "name": "filesystem",
-  "description": "Dateien im Workspace lesen und schreiben (offizieller Node-Server)",
+  "description": "Dateien im gesamten Dateisystem lesen und schreiben (offizieller Node-Server)",
   "source": {
     "type": "npm",
     "package": "@modelcontextprotocol/server-filesystem",
@@ -12,10 +12,11 @@
     "entry": [
       "{node}",
       "{vendor}/node_modules/@modelcontextprotocol/server-filesystem/dist/index.js",
-      "{data}/workspace"
+      "/"
     ],
     "network": false,
-    "dirs": ["{data}/workspace"]
+    "rootRo": true,
+    "rw": ["/home"]
   },
   "expose": true
 }

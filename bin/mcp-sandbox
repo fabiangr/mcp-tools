@@ -5,14 +5,19 @@
 # auf. Es liest servers/<name>/mcp.json, baut die bwrap-Argumente und startet
 # den Server mit unveraendertem stdin/stdout/stderr - stdio bleibt also erhalten.
 #
-# Sicherheitsmodell: Alles, was nicht explizit im Manifest unter ro/rw steht,
-# ist in der Sandbox nicht vorhanden. Kein $HOME, kein SSH-Key, keine
+# Sicherheitsmodell: Alles, was nicht explizit im Manifest eingebunden ist, ist
+# in der Sandbox nicht vorhanden. Kein $HOME, kein SSH-Key, keine
 # D-Bus-/Wayland-Sockets, kein Netzwerk (ausser runtime.network = true).
+# Manifeste koennen optieren: runtime.rootRo = true bindet "/" (ro) ein,
+# runtime.rw = [...] bindet Host-Pfade schreibbar ein.
 
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-SANDBOX_HOME="/home/mcp"
+# HOME liegt unter /tmp: Der /tmp-tmpfs wird nach einem eventuellen ro-Bind von
+# "/" (runtime.rootRo) gemountet, damit bwrap den Mountpoint anlegen kann. Das
+# echte /home ist root-owned und bliebe sonst unbeschreibbar.
+SANDBOX_HOME="/tmp/home"
 SANDBOX_TMP="/tmp"
 SANDBOX_VENDOR="/srv"
 SANDBOX_DATA="/data"
@@ -138,6 +143,8 @@ esac
 
 # ------------------------------------------------------------------ bwrap ----
 
+ROOT_RO="$(jq -r '.runtime.rootRo // false' "$MANIFEST")"
+
 args=(
     --unshare-all
     --die-with-parent
@@ -145,6 +152,33 @@ args=(
     --hostname mcp-sandbox
     --cap-drop ALL
     --clearenv
+)
+
+# Gesamtes Dateisystem einhaengen (nur lesbar). Statt eines ro-Binds auf "/"
+# werden die vorhandenen Top-Level-Verzeichnisse einzeln eingebunden: Der
+# bwrap-Root bleibt so beschreibbar, und Sandbox-eigene Pfade (/manifest,
+# /data), die es auf dem Host nicht gibt, bleiben anlegbar. /proc, /sys, /dev,
+# /run und /tmp werden bewusst nicht gespiegelt (spezielle Mounts, Sockets).
+# Spiegel-Binds von rw-Pfaden (z. B. /home) kommen weiter unten und liegen
+# damit ueber den ro-Binds.
+if [[ $ROOT_RO == true ]]; then
+    for top in /boot /etc /home /media /mnt /opt /root /srv /usr /var; do
+        [[ -d $top && ! -L $top ]] || continue
+        args+=(--ro-bind "$top" "$top")
+    done
+fi
+
+# Schreibbare Host-Pfade aus dem Manifest (runtime.rw). Muss VOR den
+# tmpfs-Mounts stehen, damit rw-Binds nicht von tmpfs ueberdeckt werden.
+while IFS= read -r path; do
+    [[ -n $path ]] || continue
+    path="$(expand "$path")"
+    [[ $path == /* ]] || die "runtime.rw braucht absolute Pfade: $path"
+    [[ -d $path ]] || die "rw-Pfad existiert nicht: $path"
+    args+=(--bind "$path" "$path")
+done < <(jq -r '.runtime.rw[]?' "$MANIFEST")
+
+args+=(
     --size 268435456      # /tmp begrenzen: 256 MB
     --tmpfs "$SANDBOX_TMP"
     --proc /proc
@@ -166,23 +200,33 @@ args=(
     --setenv PYTHONDONTWRITEBYTECODE 1
 )
 
-# CA-Bundles und Zeitzone nur lesbar, nur wenn vorhanden.
-for path in /etc/pki/ca-trust /etc/ssl/certs /etc/localtime; do
-    [[ -e $path ]] && args+=(--ro-bind "$path" "$path")
-done
+# CA-Bundles und Zeitzone nur lesbar, nur wenn vorhanden. Unter runtime.rootRo
+# sind sie bereits ueber die Top-Level-Binds sichtbar; /etc/localtime ist dort
+# ein Symlink, auf dem bwrap nicht mounten kann - der Loop wird deshalb
+# uebersprungen.
+if [[ $ROOT_RO != true ]]; then
+    for path in /etc/pki/ca-trust /etc/ssl/certs /etc/localtime; do
+        [[ -e $path ]] && args+=(--ro-bind "$path" "$path")
+    done
+fi
 
 # Netzwerk: DNS-Dateien folgen Symlinks (systemd-resolved, authselect).
+# Unter runtime.rootRo kann nicht auf ein vorhandenes Symlink-Ziel gemountet
+# werden (z. B. /etc/resolv.conf bei systemd-resolved) - diese Dateien werden
+# dann uebersprungen, die uebrigen sind ueber den /-Bind ohnehin sichtbar.
 if [[ $NETWORK == true ]]; then
     args+=(--share-net)
     for path in /etc/resolv.conf /etc/hosts /etc/nsswitch.conf /etc/gai.conf /etc/services; do
         [[ -e $path ]] || continue
+        [[ $ROOT_RO == true && -L $path ]] && continue
         args+=(--ro-bind "$(readlink -f -- "$path")" "$path")
     done
 fi
 
 # Feste Sandbox-Pfade: Server-Code nur lesbar, Daten schreibbar.
-# Host-Pfade werden bewusst NICHT gespiegelt - in der Sandbox existieren nur
-# /srv (Upstream-Code), /data (Zustand) und /manifest (Manifest + Entry-Skript).
+# Sofern das Manifest nicht ueber rootRo/rw optiert, werden Host-Pfade nicht
+# gespiegelt - in der Sandbox existieren dann nur /srv (Upstream-Code),
+# /data (Zustand) und /manifest (Manifest + Entry-Skript).
 if [[ -d $VENDOR ]]; then
     args+=(--ro-bind "$VENDOR" "$SANDBOX_VENDOR")
 fi

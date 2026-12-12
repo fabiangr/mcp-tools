@@ -8,7 +8,7 @@ fail() {
     exit 1
 }
 
-[ "$HOME" = "/home/mcp" ] || fail "HOME ist '$HOME', erwartet /home/mcp"
+[ "$HOME" = "/tmp/home" ] || fail "HOME ist '$HOME', erwartet /tmp/home"
 [ "$(pwd)" = "/data" ] || fail "Arbeitsverzeichnis ist $(pwd), erwartet /data"
 
 # /home/fabi existiert nur als leeres Parent-Verzeichnis fuer den data/-Bind.
@@ -22,7 +22,7 @@ done
 
 [ ! -e /root ] || fail "/root ist sichtbar"
 [ ! -e /etc/shadow ] || fail "/etc/shadow ist vorhanden"
-[ ! -e /home/mcp/.ssh ] || fail "~/.ssh existiert in der Sandbox"
+[ ! -e /tmp/home/.ssh ] || fail "~/.ssh existiert in der Sandbox"
 
 if [ -w /usr ]; then
     fail "/usr ist beschreibbar"

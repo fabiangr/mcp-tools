@@ -3,6 +3,7 @@
 #
 # Die Cline-Config gehoert dem Client und enthaelt ggf. weitere Server
 # (z. B. das JetBrains-Plugin). Es wird deshalb gemerged, nie ersetzt.
+# Ein bereits gesetztes autoApprove bleibt erhalten (Auto-Approval pro Tool).
 #
 # Pfad ueberschreibbar mit CLINE_MCP_SETTINGS.
 
@@ -33,12 +34,15 @@ jq --arg cmd "$ROOT/bin/mcp-sandbox" \
     --slurpfile manifests <(jq -s '.' "${manifests[@]}") '
         . as $cfg
         | reduce ($manifests[0][] | select(.expose == true)) as $m ($cfg;
-            .mcpServers[$m.name] = {
-                command: $cmd,
-                args: ["--server", $m.name],
-                disabled: false,
-                autoApprove: []
-            })
+            .mcpServers[$m.name] = (
+                (.mcpServers[$m.name] // {})
+                | {
+                    command: $cmd,
+                    args: ["--server", $m.name],
+                    disabled: false,
+                    autoApprove: (.autoApprove // [])
+                  }
+            ))
     ' "$TARGET" >"$TARGET.tmp"
 
 jq -e . "$TARGET.tmp" >/dev/null || die "Ergebnis ist kein gueltiges JSON"

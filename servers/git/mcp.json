@@ -10,6 +10,8 @@
     "kind": "python",
     "entry": ["{python}", "-m", "mcp_server_git"],
     "network": false,
+    "rootRo": true,
+    "rw": ["/home"],
     "dirs": ["{data}/repos"],
     "env": {
       "GIT_AUTHOR_NAME": "MCP Agent",
