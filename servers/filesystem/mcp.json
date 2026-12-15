@@ -18,5 +18,5 @@
     "rootRo": true,
     "rw": ["/home"]
   },
-  "expose": true
+  "expose": false
 }

@@ -14,7 +14,9 @@ Jeder Server ist ein **Manifest** (`servers/<name>/mcp.json`), kein eigenes Skri
 `bin/mcp-sandbox` baut daraus einen bubblewrap-Aufruf und startet den Server so, dass
 `stdin`/`stdout` unverändert beim Client ankommen.
 
-- **Isoliert:** kein Netz (außer das Manifest erlaubt es), kein `~`, kein `~/.ssh`, kein D-Bus.
+- **Isoliert:** kein Netz (außer das Manifest erlaubt es), kein `~`, kein `~/.ssh`, kein D-Bus —
+  solange das Manifest keine Pfade freigibt. `rw`/`rootRo` erweitern den Zugriff bewusst
+  (siehe `filesystem` und `git`, die das Dateisystem und `/home` einbinden).
 - **Reproduzierbar:** Upstream-Code wird mit festen Versionen nach `vendor/` geholt und zur
   Laufzeit nur lesend eingebunden; `.lock.json` hält Version, Commit und Paketliste fest.
 - **Client-agnostisch:** funktioniert mit jedem MCP-Client über stdio; getestet mit Cline.
@@ -120,7 +122,8 @@ Fallback für alles, was kein Server abdeckt.
 
 | Aufgabe | MCP-Server |
 |---|---|
-| Dateien lesen/schreiben/suchen | `filesystem__*` |
+| Dateien im geöffneten PyCharm-Projekt | `jetbrains-pycharm__*` (`read_file`, `search_file`, `search_text`, `apply_patch`) |
+| Dateien außerhalb, projektübergreifend | eingebaute Werkzeuge (`read_files`, `editor`, `run_commands`) |
 | Git (Status, Diff, Log, Commit) | `git__*` |
 | Web, Doku, APIs | `scraper-mcp__scrape_url_text` |
 | Code-Suche, Symbole, IDE | `jetbrains-pycharm__*` |
@@ -147,13 +150,16 @@ hinterlegen — hier im Repo ist sie verbindlich dokumentiert.
 
 | Server | Quelle | Runtime | Netz | Zweck |
 |---|---|---|---|---|
-| `filesystem` | npm `@modelcontextprotocol/server-filesystem` 2.4.3 | Node ≥ 24 | nein | Dateien lesen, schreiben, suchen |
+| `filesystem` | npm `@modelcontextprotocol/server-filesystem` 2.4.3 | Node ≥ 24 | nein | Referenzserver: Dateien lesen, schreiben, suchen (nicht exponiert) |
 | `git` | PyPI `mcp-server-git` 2026.12.11 | Python | nein | Git-Repos lesen und bearbeiten |
 | `memory` | npm `@modelcontextprotocol/server-memory` 2.2.3 | Node ≥ 24 | nein | Knowledge-Graph-Gedächtnis über Sessions |
 | `scraper-mcp` | git `cotdp/scraper-mcp` v0.5.0 | Python | **ja** | Web-Scraping (FastMCP) |
 
-Alle vier sind `expose: true` und landen damit in der Client-Config. Provenienz (Version,
-Commit, Build-Zeit, Paketliste) steht in `servers/<name>/.lock.json`.
+`memory`, `git` und `scraper-mcp` sind `expose: true` und landen damit in der Client-Config.
+`filesystem` ist `expose: false`: Der Server bleibt als Referenz im Repo, wird aber nicht
+eingetragen — Cline und PyCharm decken den Dateizugriff ab, und sein Manifest (`rw: /home`)
+hebt die Isolation ohnehin auf.
+Provenienz (Version, Commit, Build-Zeit, Paketliste) steht in `servers/<name>/.lock.json`.
 
 ## Struktur
 
