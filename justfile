@@ -19,19 +19,22 @@ list:
 doctor:
     @{{root}}/scripts/doctor.sh
 
-# Isolationstests und Server-Handshake ausführen (optional: nur ein Server)
-check name='':
-    @{{root}}/tests/selftest.sh {{name}}
-
 # Upstream-Server nach vendor/<name>/ installieren (ohne Name: alle)
 vendor name='':
     @{{root}}/scripts/vendor.sh {{name}}
 
-# Wie vendor, zeigt danach die verfügbaren Upstream-Tags
-update name:
-    @{{root}}/scripts/vendor.sh {{name}} --show-tags
+# Neuere Upstream-Versionen anzeigen, ohne etwas zu ändern (ohne Name: alle)
+outdated name='':
+    @{{root}}/scripts/outdated.sh {{name}}
 
-# .vscode/mcp.json aus allen exponierten Manifesten erzeugen
+# Server auf die neueste Upstream-Version heben und neu installieren
+upgrade name='':
+    @{{root}}/scripts/upgrade.sh {{name}}
+
+# Isolationstests und Server-Handshake ausführen (optional: nur ein Server)
+check name='':
+    @{{root}}/tests/selftest.sh {{name}}
+
 # Server in die Cline-Config eintragen (mergt, ersetzt nicht)
 cline-config:
     @{{root}}/scripts/gen-cline-config.sh
@@ -39,23 +42,3 @@ cline-config:
 # Server direkt in der Sandbox starten (Debugging, ohne Client)
 run name *ARGS:
     @{{root}}/bin/mcp-sandbox --server {{name}} {{ARGS}}
-
-# Alle Server als Hintergrundprozesse starten (nur fuer Diagnose/Tests)
-up:
-    @{{root}}/scripts/supervise.sh up
-
-# Alle Hintergrundprozesse stoppen
-down:
-    @{{root}}/scripts/supervise.sh down
-
-# Laufende Hintergrundprozesse anzeigen
-status:
-    @{{root}}/scripts/supervise.sh status
-
-# Log eines laufenden Servers verfolgen
-logs name:
-    @tail -n 40 -f {{root}}/.run/{{name}}.log
-
-# JSON-RPC-Nachricht an einen laufenden Server senden
-send name json:
-    @{{root}}/scripts/supervise.sh send {{name}} {{quote(json)}}

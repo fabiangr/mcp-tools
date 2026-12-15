@@ -5,7 +5,7 @@
 #   * hier: Netzwerk erlaubt, Schreibzugriff auf vendor/ (upstream Code holen)
 #   * mcp-sandbox: kein Netz (ausser Manifest erlaubt es), vendor/ nur lesbar
 #
-# Aufruf: scripts/vendor.sh <name> [--show-tags]
+# Aufruf: scripts/vendor.sh [name]
 
 set -euo pipefail
 
@@ -13,11 +13,9 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 
 die() { printf 'vendor: %s\n' "$*" >&2; exit 1; }
 
-SHOW_TAGS=0
 NAME=""
 while (($#)); do
     case "$1" in
-        --show-tags) SHOW_TAGS=1; shift ;;
         -*) die "unbekannte Option: $1" ;;
         *)
             [[ -z $NAME ]] || die "nur ein Server pro Aufruf"
@@ -29,7 +27,6 @@ done
 
 # Ohne Name: alle Server nacheinander vendoren.
 if [[ -z $NAME ]]; then
-    [[ $SHOW_TAGS == 0 ]] || die "--show-tags braucht einen Servernamen"
     shopt -s nullglob
     manifests=("$ROOT"/servers/*/mcp.json)
     ((${#manifests[@]})) || die "keine Manifeste unter servers/"
@@ -176,9 +173,3 @@ jq -n \
 printf 'vendor: installiert in %s\n' "$VENDOR"
 printf 'vendor: Provenienz in %s\n' "$LOCKS"
 printf 'vendor: naechster Schritt: just check %s\n' "$NAME"
-
-if [[ $SHOW_TAGS == 1 && $TYPE == git ]]; then
-    printf '\nvendor: verfuegbare Upstream-Tags (neueste zuletzt):\n'
-    git ls-remote --tags --refs "$URL" 2>/dev/null |
-        sed 's#.*refs/tags/##' | sort -V | tail -5
-fi
