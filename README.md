@@ -40,6 +40,7 @@ MCP-Client (Cline, …)  ──stdio──▶  bin/mcp-sandbox  ──▶  bubbl
 - [Struktur](#struktur)
 - [Manifest](#manifest)
 - [Neuen Server einbinden](#neuen-server-einbinden)
+- [Upstream aktualisieren](#upstream-aktualisieren)
 - [Referenzserver im Detail](#referenzserver-im-detail)
 - [Sandbox im Detail](#sandbox-im-detail)
 - [Secrets](#secrets)
@@ -166,10 +167,11 @@ Provenienz (Version, Commit, Build-Zeit, Paketliste) steht in `servers/<name>/.l
 ```
 bin/mcp-sandbox              Wrapper: Manifest -> bwrap -> Server (stdio)
 scripts/vendor.sh            holt/installiert Upstream-Code nach vendor/<name>/
+scripts/outdated.sh          vergleicht Pine mit den Upstream-Versionen
+scripts/upgrade.sh           hebt Pine auf die neueste Upstream-Version, vendored neu
 scripts/doctor.sh            Voraussetzungen und Sandboxstart prüfen
 scripts/gen-cline-config.sh  trägt exponierte Server in die Cline-Config ein
-scripts/supervise.sh         alle Server als Hintergrundprozesse (Diagnose)
-justfile                     Einstiegspunkte: just doctor, vendor, check, …
+justfile                     Einstiegspunkte: just doctor, vendor, upgrade, check, …
 servers/<name>/mcp.json      Manifest (versioniert)
 servers/<name>/.lock.json    Provenienz: Commit/Version, Build-Zeit, Paketliste
 vendor/<name>/               installierter Code + eigene venv/node_modules (nicht in git)
@@ -239,6 +241,28 @@ Beispiele für `source`:
 `npx` wird zur Laufzeit bewusst **nicht** verwendet: Es bräuchte Netz, `~/.npm` und würde bei
 jedem Client-Start eine unbestimmte Version ziehen. `just vendor` löst `npx foo@1.2.3` in ein
 festes `vendor/<name>/node_modules/...` auf.
+
+## Upstream aktualisieren
+
+```bash
+just outdated          # Tabelle: NAME TYPE PINNED LATEST STATUS
+just outdated git      # nur ein Server
+just upgrade           # alle veralteten Server neu pinnen und installieren
+just upgrade memory    # nur ein Server
+just check             # Handshake nach dem Update prüfen
+```
+
+`just outdated` liest nur die Manifeste und fragt die Quellen ab — `npm view` für npm,
+`pypi.org/pypi/<paket>/json` für PyPI, `git ls-remote --tags` für git. Es installiert nichts
+und ändert nichts. `?` in der Spalte STATUS heißt: Upstream nicht erreichbar oder kein
+passendes Tag gefunden.
+
+`just upgrade` ersetzt bei einem Treffer genau eine Zeile im Manifest — `source.version` bei
+npm/PyPI, `source.ref` bei git — und ruft danach `scripts/vendor.sh` auf. Das Manifest behält
+seine Formatierung, weil keine JSON-Neuschreibung passiert. Bei git wird nur auf das neueste
+**stabile** Tag gehoben; Vorabversionen (`-rc1`, `-beta.2`) bleiben außen vor. Danach
+`just check` (bzw. `just check <name>`) laufen lassen und die neue Version im selben Commit in
+der Tabelle unter [Server](#server) nachziehen.
 
 ## Referenzserver im Detail
 
@@ -348,14 +372,11 @@ Die Datei selbst wird nicht gemountet und steht nicht in git.
 | `just doctor` | Voraussetzungen, Sandboxstart, Vendor-Status |
 | `just vendor <name>` | installiert/aktualisiert nach `vendor/`, schreibt `.lock.json` |
 | `just vendor` | alle Server nacheinander |
-| `just update <name>` | wie vendor, zeigt danach verfügbare Upstream-Tags |
+| `just outdated [name]` | Pine vs. Upstream (npm/PyPI/git), ändert nichts |
+| `just upgrade [name]` | hebt die Pine auf die neueste Upstream-Version und vendored neu |
 | `just check [name]` | Isolationstests + `initialize`/`tools/list` je Server |
 | `just cline-config` | merged alle exponierten Server in die Cline-Config |
 | `just run <name>` | Server direkt in der Sandbox starten |
-| `just up` / `just down` | alle Server als Hintergrundprozesse starten/stoppen (Diagnose) |
-| `just status` | laufende Prozesse und Logpfade |
-| `just logs <name>` | Log eines laufenden Servers verfolgen |
-| `just send <name> '<json>'` | JSON-RPC an einen laufenden Server senden |
 
 `bin/mcp-sandbox --print-cmd --server <name>` zeigt den kompletten `bwrap`-Aufruf, ohne etwas
 zu starten.
@@ -386,8 +407,9 @@ zu starten.
   }
   ```
 
-- **Nicht mischen**: `just up` ist nur für Diagnose gedacht. Echte Clients starten ihre Server
-  selbst per stdio — ein Server kann nicht zwei stdin-Clients bedienen.
+- **Nicht mischen**: Echte Clients starten ihre Server selbst per stdio. Ein Serverprozess
+  gehört genau einem Client — nicht parallel `bin/mcp-sandbox --server <name>` dagegenlaufen
+  lassen (außer für einen isolierten Test mit `just run`).
 
 ## Fehlerbehebung
 
@@ -400,6 +422,7 @@ zu starten.
 | `git_commit`: „Author identity unknown" | `GIT_AUTHOR_*`/`GIT_COMMITTER_*` fehlen im Manifest — in der Sandbox gibt es kein `~/.gitconfig`. |
 | Server fehlt in Cline | Manifest ohne `expose: true`, `just cline-config` nicht (erneut) gelaufen oder Server nicht neu geladen; Config-Pfad ggf. über `CLINE_MCP_SETTINGS` setzen. |
 | `just check` meldet `skip` | Server ist nicht vendored: `just vendor <name>`. |
+| `just outdated` zeigt `?` | Upstream nicht erreichbar (Netz/Proxy) oder kein passendes Tag gefunden. Der Pin bleibt unverändert; `just vendor <name>` installiert weiter aus der gepinnten Quelle. |
 | Perplexity-Tools fehlen bei `scraper-mcp` | Kein API-Key in `secrets/scraper-mcp.env`. |
 
 ## Grenzen
