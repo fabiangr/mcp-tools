@@ -39,6 +39,14 @@ check name='':
 cline-config:
     @{{root}}/scripts/gen-cline-config.sh
 
+# Server als Extensions in die goose-Config eintragen (mergt, ersetzt nicht)
+goose-config:
+    @{{root}}/scripts/gen-goose-config.sh
+
+# Nur anzeigen, was goose-config schreiben würde
+goose-config-dry:
+    @{{root}}/scripts/gen-goose-config.sh --dry-run
+
 # Server direkt in der Sandbox starten (Debugging, ohne Client)
 run name *ARGS:
     @{{root}}/bin/mcp-sandbox --server {{name}} {{ARGS}}

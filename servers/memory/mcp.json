@@ -4,7 +4,7 @@
   "source": {
     "type": "npm",
     "package": "@modelcontextprotocol/server-memory",
-    "version": "2.2.3"
+    "version": "2.2.4"
   },
   "runtime": {
     "kind": "node",

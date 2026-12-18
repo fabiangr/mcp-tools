@@ -4,7 +4,7 @@
   "source": {
     "type": "pypi",
     "package": "mcp-server-git",
-    "version": "2026.12.11"
+    "version": "2026.12.18"
   },
   "runtime": {
     "kind": "python",

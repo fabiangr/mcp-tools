@@ -105,6 +105,7 @@ just check     # Isolationstests + MCP-Handshake je Server
 just list              # Server, Quelle, Runtime
 just run scraper-mcp   # Server direkt in der Sandbox starten (Debugging)
 just cline-config      # exponierte Server in die Cline-Config eintragen
+just goose-config      # exponierte Server in die goose-Config eintragen
 ```
 
 Danach im Client die MCP-Server neu laden. Für einen ersten Test ohne Client:
@@ -171,6 +172,7 @@ scripts/outdated.sh          vergleicht Pine mit den Upstream-Versionen
 scripts/upgrade.sh           hebt Pine auf die neueste Upstream-Version, vendored neu
 scripts/doctor.sh            Voraussetzungen und Sandboxstart prüfen
 scripts/gen-cline-config.sh  trägt exponierte Server in die Cline-Config ein
+scripts/gen-goose-config.sh  trägt exponierte Server in die goose-Config ein
 justfile                     Einstiegspunkte: just doctor, vendor, upgrade, check, …
 servers/<name>/mcp.json      Manifest (versioniert)
 servers/<name>/.lock.json    Provenienz: Commit/Version, Build-Zeit, Paketliste
@@ -376,6 +378,8 @@ Die Datei selbst wird nicht gemountet und steht nicht in git.
 | `just upgrade [name]` | hebt die Pine auf die neueste Upstream-Version und vendored neu |
 | `just check [name]` | Isolationstests + `initialize`/`tools/list` je Server |
 | `just cline-config` | merged alle exponierten Server in die Cline-Config |
+| `just goose-config` | merged alle exponierten Server in die goose-Config |
+| `just goose-config-dry` | zeigt das Ergebnis für goose, ohne zu schreiben |
 | `just run <name>` | Server direkt in der Sandbox starten |
 
 `bin/mcp-sandbox --print-cmd --server <name>` zeigt den kompletten `bwrap`-Aufruf, ohne etwas
@@ -389,6 +393,14 @@ zu starten.
   gesetztes `autoApprove` ebenfalls; vorher wird ein Backup angelegt (die fünf neuesten
   bleiben). Danach in Cline die MCP-Server neu laden; nach Manifest-Änderungen
   `just cline-config` erneut ausführen.
+- **goose**: `just goose-config` merged alle `expose: true`-Server als `stdio`-Extensions
+  in die goose-Config (Standard: `~/.config/goose/config.yaml`, Pfad überschreibbar mit
+  `GOOSE_CONFIG`). Gesetzt werden nur `type`, `cmd` (`bin/mcp-sandbox`), `args` und `name`;
+  ein vorhandenes `enabled`, `timeout` oder `description` bleibt erhalten, andere Extensions,
+  Provider und `GOOSE_MAX_TURNS` bleiben unberührt. Backup wie bei Cline (fünf neueste),
+  unveränderter Stand wird nicht geschrieben. `just goose-config-dry` zeigt das Ergebnis,
+  ohne zu schreiben. Hinweis: die Datei wird per PyYAML neu geschrieben — Kommentare gehen
+  dabei verloren.
 - **Andere Clients**: kein generierter Weg. Die Einträge sind immer gleich aufgebaut —
   `command` ist `<Projekt>/bin/mcp-sandbox`, `args` sind `["--server", "<name>"]`:
 
